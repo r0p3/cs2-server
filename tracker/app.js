@@ -64,10 +64,11 @@ function stats(row = {}) {
 
 function playerCells(player) {
   return [player.name, ...stats(player), number.format(player.assists ?? 0), number.format(player.aces ?? 0),
-    number.format(player.clutches ?? 0), number.format(player.defuses ?? 0)];
+    number.format(player.clutches ?? 0), number.format(player.defuses ?? 0), number.format(player.mvps ?? 0),
+    number.format(player.tenKillRounds ?? 0)];
 }
 
-const playerHeaders = ['Player', 'Kills', 'Deaths', 'HS', 'HS %', 'Assists', 'Aces', '1v5+ Clutches', 'Defuses'];
+const playerHeaders = ['Player', 'Kills', 'Deaths', 'HS', 'HS %', 'Assists', 'Aces', '1v5+ Clutches', 'Defuses', 'MVPs', '10+ Kill Rounds'];
 
 function mapLabel(key) {
   return (data.live.maps ?? []).find(map => map.key === key)?.label ?? key;

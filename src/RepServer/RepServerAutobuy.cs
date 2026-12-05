@@ -10,6 +10,9 @@ namespace RepServer;
 
 public sealed partial class RepServerPlugin
 {
+    private const int ArmorRefillThreshold = 90;
+    private const int KevlarPrice = 650;
+
     private sealed record BuyItem(string Id, string Slot, string[] Sides, int Price);
     private sealed class AutobuyProfile
     {
@@ -169,18 +172,21 @@ public sealed partial class RepServerPlugin
             return;
 
         var itemServices = pawn.ItemServices.As<CCSPlayer_ItemServices>();
+        var inventory = Inventory(pawn.WeaponServices);
+        var keepAk = client.Team == CsTeam.CounterTerrorist &&
+            inventory.Any(weapon => weapon.DesignerName == "weapon_ak47");
         var uniqueSlots = new HashSet<string>(StringComparer.Ordinal);
         var orders = new List<(BuyItem Item, int DesiredCount)>();
         foreach (var group in items.OfType<string>().GroupBy(alias => alias, StringComparer.Ordinal))
         {
             if (!buyItems.TryGetValue(group.Key, out var item) || !item.Sides.Contains(side) ||
+                (keepAk && item.Slot == "primary") ||
                 (item.Slot is "primary" or "secondary" or "armor" && !uniqueSlots.Add(item.Slot)))
                 continue;
 
             orders.Add((item, item.Id == "flashbang" ? Math.Min(group.Count(), 2) : 1));
         }
 
-        var inventory = Inventory(pawn.WeaponServices);
         var requiredCash = orders.Sum(order => MissingGearCost(
             pawn, itemServices, inventory, order.Item, order.DesiredCount));
         if (requiredCash > money.Account)
@@ -233,12 +239,10 @@ public sealed partial class RepServerPlugin
 
     private static int ArmorCost(CCSPlayerPawn pawn, CCSPlayer_ItemServices items, BuyItem item)
     {
-        var helmet = item.Id == "vesthelm";
-        if (pawn.ArmorValue >= 100 && (!helmet || items.HasHelmet))
-            return 0;
-        if (helmet && items.HasHelmet)
-            return 650;
-        return helmet && pawn.ArmorValue >= 100 ? item.Price - 650 : item.Price;
+        var wantsHelmet = item.Id == "vesthelm";
+        if (pawn.ArmorValue >= ArmorRefillThreshold)
+            return wantsHelmet && !items.HasHelmet ? item.Price - KevlarPrice : 0;
+        return wantsHelmet && items.HasHelmet ? KevlarPrice : item.Price;
     }
 
     private static int BuyTrackerItem(CCSPlayerController player, CCSPlayerPawn pawn,
@@ -250,10 +254,16 @@ public sealed partial class RepServerPlugin
             if (price <= 0 || cash < price)
                 return 0;
 
-            pawn.ArmorValue = 100;
-            items.HasHelmet |= item.Id == "vesthelm";
-            Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_ArmorValue");
-            Utilities.SetStateChanged(pawn, "CBasePlayerPawn", "m_pItemServices");
+            if (pawn.ArmorValue < ArmorRefillThreshold)
+            {
+                pawn.ArmorValue = 100;
+                Utilities.SetStateChanged(pawn, "CCSPlayerPawn", "m_ArmorValue");
+            }
+            if (item.Id == "vesthelm" && !items.HasHelmet)
+            {
+                items.HasHelmet = true;
+                Utilities.SetStateChanged(pawn, "CBasePlayerPawn", "m_pItemServices");
+            }
             return price;
         }
         if (cash < item.Price)

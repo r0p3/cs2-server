@@ -273,7 +273,7 @@ public sealed partial class RepServerPlugin : BasePlugin
         RegisterChatCommand("unready", "Clear your ready status", (player, _, reply) =>
             SetReady(player, reply, false));
         RegisterChatCommand("stats", "Show your lifetime stats", ShowLifetimeStats);
-        RegisterChatCommand("milestone", "Show your kill milestone progress", ShowKillMilestones);
+        RegisterChatCommand("milestone", "Show your milestone progress", ShowKillMilestones);
         RegisterChatCommand("record", "Show your duo's records on this map", ShowTrackerRecord, arguments: "[win|16|max]");
         RegisterChatCommand("autobuy", "Save equipped gear or turn autobuy on or off", SaveAutobuy, arguments: "[on|off]");
         RegisterChatCommand("trackeradmin", "Get a personal link to the web admin panel", OpenTrackerAdmin, admin: true);

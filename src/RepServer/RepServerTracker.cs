@@ -26,6 +26,8 @@ public sealed partial class RepServerPlugin
         public int Deaths { get; set; }
         public int Assists { get; set; }
         public int Aces { get; set; }
+        public int Mvps { get; set; }
+        public int TenKillRounds { get; set; }
         public int Headshots { get; set; }
         public int MolotovKills { get; set; }
         public int GrenadeKills { get; set; }
@@ -67,6 +69,7 @@ public sealed partial class RepServerPlugin
     private sealed class RoundEliminations(RoundClient player)
     {
         public RoundClient Player { get; } = player;
+        public int Kills { get; set; }
         public HashSet<(string Id, bool Bot)> Victims { get; } = new();
     }
 
@@ -80,6 +83,8 @@ public sealed partial class RepServerPlugin
         };
         public Dictionary<(string Id, CsTeam Side), RoundEliminations> Eliminations { get; } = new();
         public Dictionary<string, CsTeam> ClutchCandidates { get; } = new();
+        public bool MvpCounted { get; set; }
+        public TrackerBest? SavedResult { get; set; }
         public RoundClient? Planter { get; set; }
         public RoundClient? LastRescuer { get; set; }
         public RoundClient? Defuser { get; set; }
@@ -136,6 +141,7 @@ public sealed partial class RepServerPlugin
             StartTrackerMap();
         RegisterListener<Listeners.OnTick>(TickTracker);
         RegisterEventHandler<EventPlayerDeath>(TrackLifetimeDeath);
+        RegisterEventHandler<EventRoundMvp>(TrackRoundMvp);
         RegisterEventHandler<EventPlayerSpawn>(OnTrackerSpawn);
         RegisterEventHandler<EventBombPlanted>((e, _) => TrackTrackerObjective(e.Userid, "plant"));
         RegisterEventHandler<EventBombDefused>((e, _) => TrackTrackerObjective(e.Userid, "defuse"));
@@ -398,7 +404,7 @@ public sealed partial class RepServerPlugin
             foreach (var stats in best.Players.Values)
             {
                 reply(FormattableString.Invariant(
-                    $"[Tracker] {stats.Name} | K {stats.Kills} / D {stats.Deaths} / A {stats.Assists} | HS {stats.Headshots} ({stats.HeadshotPercentage}%) | Aces {stats.Aces} | 1v5+ {stats.Clutches} | Defuses {stats.Defuses}"));
+                    $"[Tracker] {stats.Name} | K {stats.Kills} / D {stats.Deaths} / A {stats.Assists} | HS {stats.Headshots} ({stats.HeadshotPercentage}%) | Aces {stats.Aces} | MVPs {stats.Mvps} | 10+ rounds {stats.TenKillRounds} | 1v5+ {stats.Clutches} | Defuses {stats.Defuses}"));
             }
         }
     }
@@ -461,15 +467,16 @@ public sealed partial class RepServerPlugin
             }
         }
         if (IsCompetitiveMode)
-        {
             CaptureClutchCandidates(trackerRound);
-            var round = trackerRound;
-            Server.NextWorldUpdate(() =>
-            {
-                if (trackerRound == round)
-                    BuyTrackerLoadouts();
-            });
-        }
+        var round = trackerRound;
+        Server.NextWorldUpdate(() =>
+        {
+            if (trackerRound != round || !CountTrackerEvent())
+                return;
+            if (IsCompetitiveMode)
+                BuyTrackerLoadouts();
+            PublishQueuedMilestones();
+        });
     }
 
     private HookResult OnTrackerSpawn(EventPlayerSpawn spawn, GameEventInfo _)
@@ -534,7 +541,7 @@ public sealed partial class RepServerPlugin
             if (!attacker.Bot)
             {
                 if (IsCompetitiveMode && trackerRound is { } activeRound)
-                    TrackAceKill(activeRound, attacker, victim);
+                    TrackRoundKill(activeRound, attacker, victim);
                 AnnounceKillMilestones(attacker, victim, weapon);
             }
         }
@@ -551,23 +558,60 @@ public sealed partial class RepServerPlugin
         return HookResult.Continue;
     }
 
-    private static void TrackAceKill(TrackerRound round, RoundClient attacker, RoundClient victim)
+    private static void TrackRoundKill(TrackerRound round, RoundClient attacker, RoundClient victim)
     {
         var key = (attacker.Id, attacker.Team);
         if (!round.Eliminations.TryGetValue(key, out var eliminations))
             round.Eliminations.Add(key, eliminations = new RoundEliminations(attacker));
+        eliminations.Kills++;
         eliminations.Victims.Add(victim.Identity);
     }
 
-    private void CreditRoundAces(TrackerRound round)
+    private HookResult TrackRoundMvp(EventRoundMvp mvp, GameEventInfo _)
     {
-        var credited = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var eliminations in round.Eliminations.Values)
+        if (!IsCompetitiveMode || !trackerOnline || !IsLiveGame() || trackerRound is not { MvpCounted: false } round ||
+            TrackerClient(mvp.Userid) is not { Bot: false } player)
+            return HookResult.Continue;
+
+        round.MvpCounted = true;
+        UpdateTrackerStats(player, stats => stats.Mvps++);
+        // The MVP can arrive after the round score has already been captured.
+        if (round.SavedResult?.Players.GetValueOrDefault(player.Id) is { } snapshot)
+            snapshot.Mvps++;
+        var total = trackerHistory.Players[player.Id].Mvps;
+        if (IsMilestone(total))
+            QueueTrackerMilestone(MvpMilestone, FormattableString.Invariant(
+                $" {ChatColors.Green}{player.Name}{ChatColors.Default} earned {ChatColors.Gold}{total:N0} round MVPs!{ChatColors.Default}"));
+
+        return HookResult.Continue;
+    }
+
+    private void CreditRoundKillStats(TrackerRound round)
+    {
+        foreach (var eliminations in round.Eliminations.Values.GroupBy(entry => entry.Player.Id, StringComparer.Ordinal))
         {
-            var opponent = eliminations.Player.Team == CsTeam.Terrorist ? CsTeam.CounterTerrorist : CsTeam.Terrorist;
-            var team = round.Participants[opponent];
-            if (team.Count > 0 && team.IsSubsetOf(eliminations.Victims) && credited.Add(eliminations.Player.Id))
-                UpdateTrackerStats(eliminations.Player, stats => stats.Aces++);
+            var player = eliminations.First().Player;
+            var ace = eliminations.Any(entry =>
+            {
+                var opponent = entry.Player.Team == CsTeam.Terrorist ? CsTeam.CounterTerrorist : CsTeam.Terrorist;
+                var team = round.Participants[opponent];
+                return team.Count > 0 && team.IsSubsetOf(entry.Victims);
+            });
+            var kills = eliminations.Sum(entry => entry.Kills);
+            var tenKillRound = kills >= TenKillRoundThreshold;
+            if (!ace && !tenKillRound)
+                continue;
+
+            UpdateTrackerStats(player, stats =>
+            {
+                if (ace)
+                    stats.Aces++;
+                if (tenKillRound)
+                    stats.TenKillRounds++;
+            });
+
+            if (tenKillRound)
+                AnnounceTenKillRoundMilestone(player, kills);
         }
     }
 
@@ -628,7 +672,7 @@ public sealed partial class RepServerPlugin
             ValidateTrackerRoster(TrackerRoster());
             var surrender = reason is RoundEndReason.CTsSurrender or RoundEndReason.TerroristsSurrender;
             if (!surrender)
-                CreditRoundAces(round);
+                CreditRoundKillStats(round);
             if (winner is CsTeam.Terrorist or CsTeam.CounterTerrorist && !surrender)
             {
                 foreach (var survivor in round.Alive.Values.Where(client => !client.Bot && client.Team == winner &&
@@ -645,7 +689,7 @@ public sealed partial class RepServerPlugin
                     match.CtRounds++;
             }
             if (!surrender && (winner is CsTeam.Terrorist or CsTeam.CounterTerrorist || reason == RoundEndReason.RoundDraw))
-                StageTrackerResult(match);
+                StageTrackerResult(match, round);
             if (challenge && (winner != sweepSide || surrender))
                 CompleteTrackerMatch(match);
             FlushTracker();
@@ -680,7 +724,7 @@ public sealed partial class RepServerPlugin
         }));
     }
 
-    private void StageTrackerResult(TrackerMatch match)
+    private void StageTrackerResult(TrackerMatch match, TrackerRound round)
     {
         if (!match.Eligible || match.Record is not { } record)
             return;
@@ -690,7 +734,7 @@ public sealed partial class RepServerPlugin
             client => match.Players.TryGetValue(client.Id, out var stats)
                 ? stats with { }
                 : new TrackerStats { Name = client.Name });
-        record.Pending = new TrackerBest(match.BotCount, won, lost, DateTimeOffset.UtcNow, players);
+        round.SavedResult = record.Pending = new TrackerBest(match.BotCount, won, lost, DateTimeOffset.UtcNow, players);
         trackerDirty = true;
     }
 
