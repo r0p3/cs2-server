@@ -153,6 +153,7 @@ class AdminPanel:
         self.map_select.pack(side="left", expand=True, fill="x")
         self.button(row, "Refresh list", self.refresh)
         self.button(row, "Change map", self.change_map)
+        self.button(row, "Remove map", self.remove_map)
         self.field(maps, "Workshop URL or ID", self.workshop)
         self.field(maps, "Optional map alias", self.alias, "Add map", self.add_map)
 
@@ -306,6 +307,19 @@ class AdminPanel:
             self.error("Select a map or enter a valid map alias.")
         elif not self.busy and messagebox.askyesno("Change map", f"Load {name} now?", parent=self.root):
             self.run(f"css_map {name}")
+
+    def remove_map(self):
+        name = self.map_name.get().strip().lower()
+        if not MAP_NAME.fullmatch(name):
+            self.error("Select a Workshop map or enter a valid map alias.")
+        elif not self.busy and messagebox.askyesno(
+            "Remove map", f"Remove the Workshop map {name} from the catalog?", parent=self.root,
+        ):
+            self.submit(
+                f"Removing Workshop map {name}",
+                lambda send: (send(f"css_remove_map {name}"), send("css_maps")),
+                lambda result: (self.write_log(result[0] or "No result received."), self.record_maps(result[1])),
+            )
 
     def add_map(self):
         try:

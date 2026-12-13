@@ -285,6 +285,8 @@ public sealed partial class RepServerPlugin : BasePlugin
         RegisterChatCommand("add_map", "Save a Workshop map with an optional alias",
             (player, args, reply) => AddWorkshopMap(player, string.Join(' ', args), reply),
             arguments: "<workshop_url> [name]");
+        RegisterChatCommand("remove_map", "Remove a saved Workshop map", RemoveWorkshopMap,
+            admin: true, arguments: "<name>");
         RegisterChatCommand("restart", "Restart the match", (player, _, reply) =>
             RunMatchCommand(player, reply, "mp_restartgame 1", "Restarting the match."), admin: true);
         RegisterChatCommand("pause", "Pause the match", (player, _, reply) =>

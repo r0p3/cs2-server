@@ -215,4 +215,38 @@ public sealed partial class RepServerPlugin
         workshopMaps.Add(alias, item);
         reply($"[RepServer] {alias} is now in the map menu. You can also use !map {alias}.");
     }
+
+    private void RemoveWorkshopMap(CCSPlayerController? player, string[] args, Action<string> reply)
+    {
+        if (!CheckAdmin(player, reply))
+            return;
+        if (args.Length != 1)
+        {
+            reply("[RepServer] Use !remove_map <name>.");
+            return;
+        }
+        if (!workshopCatalogReadable)
+        {
+            reply("[RepServer] Could not read the Workshop catalog. Check data/state/workshop-maps.json.");
+            return;
+        }
+
+        var alias = args[0].Trim('"').ToLowerInvariant();
+        if (!workshopMaps.TryGetValue(alias, out var item))
+        {
+            reply(maps.Contains(alias, StringComparer.Ordinal)
+                ? "[RepServer] Only Workshop maps can be removed. Standard maps live in config/maps.txt."
+                : "[RepServer] No saved Workshop map has that name. See !maps.");
+            return;
+        }
+
+        if (!TrySaveState(WorkshopMapFile,
+                JsonSerializer.Serialize(workshopMaps.Values.Where(map => map.Alias != alias))))
+        {
+            reply("[RepServer] Could not save the Workshop catalog. Check data/state on the server.");
+            return;
+        }
+        workshopMaps.Remove(alias);
+        reply($"[RepServer] Removed {item.Alias} ({item.Title}) from the map menu.");
+    }
 }

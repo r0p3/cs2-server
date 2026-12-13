@@ -57,7 +57,7 @@ Copy [scripts/cs2-admin.py](scripts/cs2-admin.py) to your admin computer. You ne
 
    On Windows, you can use `py cs2-admin.py`. Enter local port `27016` and the value of `CS2_RCONPW`, then select **Check connection**.
 
-The panel can change maps, add Workshop maps by URL or ID, pause and resume the match, end warmup, restart a match, change modes, manage bots, list or kick players, and send announcements. The **Console** tab runs other CS2 server commands and shows their output. Use SSH on the host for Docker operations such as starting a stopped container or rebuilding the image.
+The panel can change maps, add Workshop maps by URL or ID, remove Workshop maps, pause and resume the match, end warmup, restart a match, change modes, manage bots, list or kick players, and send announcements. The **Console** tab runs other CS2 server commands and shows their output. Use SSH on the host for Docker operations such as starting a stopped container or rebuilding the image.
 
 ## Migrate existing server data
 
@@ -81,6 +81,7 @@ The server shows a command summary when you join. Run `!help` for syntax, descri
 | `!help`, `!maps`, `!modes`, `!status` | Everyone | Show commands, maps, game modes, or server status |
 | `!map <name>` | Everyone for Workshop maps, admins for standard maps | Change to a map by name |
 | `!add_map <workshop_url> [name]` | Everyone | Save a Workshop map to the catalog |
+| `!remove_map <name>` | Admins | Remove a saved Workshop map from the catalog |
 | `!change-mode bot-dm` or `!mode bot-dm` | Admin | Save the mode and restart the server |
 | `!mode bot-game t` | Admin | Play on T against CT bots |
 | `!mode win`, `!mode 16`, `!mode max` | Admin | Set up the opposing bot roster for a duo match |
@@ -184,7 +185,7 @@ Paste the map's Steam Workshop URL into the in-game command. RepServer normally 
 !map black_gold
 ```
 
-Once saved, the map is available under **! → Change map** and in the desktop panel. CS2 downloads it when someone chooses to play it. The catalog lives in `data/state/workshop-maps.json` and survives restarts and rebuilds. [Steamworks Workshop API](https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage#GetPublishedFileDetails)
+Once saved, the map is available under **! → Change map** and in the desktop panel. CS2 downloads it when someone chooses to play it. The catalog lives in `data/state/workshop-maps.json` and survives restarts and rebuilds. Admins remove a map with `!remove_map <name>`, under **! → Remove Workshop map**, or with **Remove map** in the desktop panel. Records already played on the map are kept. [Steamworks Workshop API](https://partner.steamgames.com/doc/webapi/ISteamRemoteStorage#GetPublishedFileDetails)
 
 ## Updates
 

@@ -112,6 +112,8 @@ public sealed partial class RepServerPlugin
             options.Add(new("Change game mode", OpenModeMenu));
             options.Add(new("Match controls", OpenMatchMenu));
             options.Add(new("Bots", OpenBotMenu));
+            if (workshopMaps.Count != 0)
+                options.Add(new("Remove Workshop map", OpenRemoveMapMenu));
         }
 
         OpenMenu(player, "RepServer", options);
@@ -132,6 +134,13 @@ public sealed partial class RepServerPlugin
     private void OpenMapMenu(CCSPlayerController player) =>
         OpenMenu(player, "Select map", MapChoices(IsAdmin(player)).Select(map =>
             new MenuOption(map, client => CompleteMenuAction(client, () => SelectMap(client, client.PrintToChat, map)))).ToArray(),
+            OpenMainMenu);
+
+    private void OpenRemoveMapMenu(CCSPlayerController player) =>
+        OpenMenu(player, "Remove Workshop map", workshopMaps.Keys.Order(StringComparer.Ordinal).Select(map =>
+            new MenuOption(map, client => OpenMenu(client, $"Remove {map}?",
+                [new("Confirm", confirmed => CompleteMenuAction(confirmed,
+                    () => RemoveWorkshopMap(confirmed, [map], confirmed.PrintToChat)))], OpenRemoveMapMenu))).ToArray(),
             OpenMainMenu);
 
     private void OpenModeMenu(CCSPlayerController player)
