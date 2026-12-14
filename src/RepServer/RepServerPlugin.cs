@@ -95,6 +95,9 @@ public sealed partial class RepServerPlugin : BasePlugin
             .ToArray();
         LoadWorkshopMaps();
 
+        if (IsCompetitiveMode)
+            LoadWeaponAmmo();
+
         LoadBotProfiles();
         LoadBotPriorities();
         LoadTracker(hotReload);

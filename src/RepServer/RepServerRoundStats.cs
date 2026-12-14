@@ -26,6 +26,8 @@ public sealed partial class RepServerPlugin
         public int Assists { get; set; }
         public int Headshots { get; set; }
         public int Damage { get; set; }
+        public UtilityStats Molotov { get; } = new();
+        public UtilityStats Grenade { get; } = new();
         public int RoundHeadshotPercentage => HeadshotPercentage(Kills, Headshots);
 
         public int HeadshotPercentageChange =>
@@ -35,6 +37,16 @@ public sealed partial class RepServerPlugin
         private static int HeadshotPercentage(int kills, int headshots) =>
             kills == 0 ? 0 : (int)Math.Round(100.0 * headshots / kills, MidpointRounding.AwayFromZero);
     }
+
+    private sealed class UtilityStats
+    {
+        public Dictionary<int, int> DamageByVictim { get; } = new();
+        public int Damage { get; set; }
+        public int AssistLevelVictims => DamageByVictim.Values.Count(damage => damage >= AssistDamageThreshold);
+    }
+
+    // CS2 awards an assist for more than 40 damage to a player someone else kills.
+    private const int AssistDamageThreshold = 41;
 
     private RoundStats? roundStats;
 
@@ -155,7 +167,21 @@ public sealed partial class RepServerPlugin
         if (roundStats is not null && IsLiveGame() && hurt.Userid is { IsValid: true } victim &&
             hurt.Attacker is { IsValid: true } attacker && attacker.TeamNum != victim.TeamNum &&
             GetRoundPlayerStats(attacker) is { } stats)
+        {
             stats.Damage += hurt.DmgHealth;
+            var utility = hurt.Weapon switch
+            {
+                "inferno" or "molotov" or "incgrenade" => stats.Molotov,
+                "hegrenade" => stats.Grenade,
+                _ => null
+            };
+            if (utility is not null)
+            {
+                utility.Damage += hurt.DmgHealth;
+                if (victim.UserId is int victimId)
+                    utility.DamageByVictim[victimId] = utility.DamageByVictim.GetValueOrDefault(victimId) + hurt.DmgHealth;
+            }
+        }
         return HookResult.Continue;
     }
 
@@ -179,6 +205,8 @@ public sealed partial class RepServerPlugin
                 var opponent = stats.Team == CsTeam.Terrorist ? CsTeam.CounterTerrorist : CsTeam.Terrorist;
                 var opposingBots = finishedRound.BotsByTeam.GetValueOrDefault(opponent)?.Count ?? 0;
                 Server.PrintToChatAll(FormatRoundStats(stats, opposingBots));
+                if (FormatUtilityStats(stats) is { } utility)
+                    Server.PrintToChatAll(utility);
             }
 
             if (finishedRound.BombTimeRemaining is float remaining)
@@ -229,6 +257,17 @@ public sealed partial class RepServerPlugin
             2 => "acestealelele",
             _ => null
         };
+    }
+
+    private static string? FormatUtilityStats(RoundPlayerStats stats)
+    {
+        static string? Part(string label, UtilityStats utility) =>
+            utility.DamageByVictim.Count == 0 && utility.Damage == 0 ? null : FormattableString.Invariant(
+                $"{label} {ChatColors.Green}{utility.DamageByVictim.Count}{ChatColors.Default} hit / {ChatColors.Green}{utility.Damage}{ChatColors.Default} dmg / {(utility.AssistLevelVictims > 0 ? ChatColors.Green : ChatColors.Default)}{utility.AssistLevelVictims}{ChatColors.Default} assist dmg");
+
+        var parts = new[] { Part("Molotov", stats.Molotov), Part("HE", stats.Grenade) }.OfType<string>().ToArray();
+        return parts.Length == 0 ? null
+            : $" {ChatColors.Gold}[Utility]{ChatColors.Default} {stats.Name} | {string.Join(" | ", parts)}";
     }
 
     private static string FormatRoundStats(RoundPlayerStats stats, int opposingBots)
