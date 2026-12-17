@@ -59,6 +59,15 @@ public sealed partial class RepServerPlugin
         [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
         public Dictionary<string, TrackerStats> Bots { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<TrackerRecord> Records { get; init; } = [];
+        // Steam ID -> opposing bot count -> best single-round utility damage.
+        public Dictionary<string, Dictionary<int, PlayerUtilityRecords>> UtilityRecords { get; init; } = new();
+    }
+
+    private sealed record UtilityBest(int Damage, int Hits, string Map, DateTimeOffset SetAt);
+    private sealed class PlayerUtilityRecords
+    {
+        public UtilityBest? Molotov { get; set; }
+        public UtilityBest? Grenade { get; set; }
     }
 
     private sealed record RoundClient(string Id, string Name, CsTeam Team, bool Bot)

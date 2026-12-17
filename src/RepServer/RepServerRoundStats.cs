@@ -15,9 +15,10 @@ public sealed partial class RepServerPlugin
         public float? BombTimeRemaining { get; set; }
     }
 
-    private sealed class RoundPlayerStats(string name, int startingKills, int startingHeadshots)
+    private sealed class RoundPlayerStats(string name, string? steamId, int startingKills, int startingHeadshots)
     {
         public string Name { get; } = name;
+        public string? SteamId { get; } = steamId;
         public CsTeam Team { get; set; }
         public int Kills { get; set; }
         public HashSet<int> OpponentsKilled { get; } = new();
@@ -75,7 +76,9 @@ public sealed partial class RepServerPlugin
         if (!roundStats.Players.TryGetValue(userId, out var stats))
         {
             var matchStats = player.ActionTrackingServices?.MatchStats;
-            stats = new RoundPlayerStats(player.PlayerName, matchStats?.Kills ?? 0, matchStats?.HeadShotKills ?? 0);
+            var steamId = SteamKey(player);
+            stats = new RoundPlayerStats(player.PlayerName, TrackerSteamId.IsMatch(steamId) ? steamId : null,
+                matchStats?.Kills ?? 0, matchStats?.HeadShotKills ?? 0);
             roundStats.Players.Add(userId, stats);
         }
         if (player.Team is CsTeam.Terrorist or CsTeam.CounterTerrorist)
@@ -212,7 +215,10 @@ public sealed partial class RepServerPlugin
                 Server.PrintToChatAll(FormatRoundStats(stats, opposingBots));
                 if (FormatUtilityStats(stats) is { } utility)
                     Server.PrintToChatAll(utility);
+                foreach (var message in UpdateUtilityRecords(stats, opposingBots))
+                    Server.PrintToChatAll(message);
             }
+            FlushTracker();
 
             if (finishedRound.BombTimeRemaining is float remaining)
                 Server.PrintToChatAll(FormattableString.Invariant(
@@ -262,6 +268,52 @@ public sealed partial class RepServerPlugin
             2 => "acestealelele",
             _ => null
         };
+    }
+
+    private IEnumerable<string> UpdateUtilityRecords(RoundPlayerStats stats, int opposingBots)
+    {
+        if (stats.SteamId is not { } steamId || opposingBots <= 0)
+            yield break;
+
+        if (!trackerHistory.UtilityRecords.TryGetValue(steamId, out var byBots))
+            trackerHistory.UtilityRecords.Add(steamId, byBots = new());
+        if (!byBots.TryGetValue(opposingBots, out var records))
+            byBots.Add(opposingBots, records = new());
+
+        foreach (var (label, utility, previous, save) in new (string, UtilityStats, UtilityBest?, Action<UtilityBest>)[]
+        {
+            ("Molotov", stats.Molotov, records.Molotov, best => records.Molotov = best),
+            ("HE", stats.Grenade, records.Grenade, best => records.Grenade = best)
+        })
+        {
+            if (utility.Damage <= (previous?.Damage ?? 0))
+                continue;
+            save(new UtilityBest(utility.Damage, utility.DamageByVictim.Count, TrackerMapKey(), DateTimeOffset.UtcNow));
+            trackerDirty = true;
+            var was = previous is null ? "first record" : FormattableString.Invariant($"was {previous.Damage}");
+            yield return FormattableString.Invariant(
+                $" {ChatColors.Gold}[Record]{ChatColors.Default} {stats.Name} | New {label} record vs {opposingBots} bots: {ChatColors.Green}{utility.Damage} dmg{ChatColors.Default} ({was})");
+        }
+    }
+
+    private void ShowUtilityRecords(CCSPlayerController? player, string[] _, Action<string> reply)
+    {
+        if (player is null || !IsHuman(player) || !TrackerSteamId.IsMatch(SteamKey(player)))
+        {
+            reply("[Tracker] Join the server with an authenticated Steam account to see your records.");
+            return;
+        }
+        if (trackerHistory.UtilityRecords.GetValueOrDefault(SteamKey(player)) is not { Count: > 0 } byBots)
+        {
+            reply("[Utility] No utility records yet. Damage bots with molotovs or HE grenades in a competitive round.");
+            return;
+        }
+
+        static string Best(UtilityBest? best) =>
+            best is null ? "-" : FormattableString.Invariant($"{best.Damage} dmg ({best.Hits} hit)");
+        foreach (var (bots, records) in byBots.OrderBy(entry => entry.Key))
+            reply(FormattableString.Invariant(
+                $" {ChatColors.Gold}[Utility]{ChatColors.Default} vs {bots} bots | Molotov {Best(records.Molotov)} | HE {Best(records.Grenade)}"));
     }
 
     private static string? FormatUtilityStats(RoundPlayerStats stats)

@@ -277,6 +277,7 @@ public sealed partial class RepServerPlugin : BasePlugin
             SetReady(player, reply, false));
         RegisterChatCommand("stats", "Show your lifetime stats", ShowLifetimeStats);
         RegisterChatCommand("milestone", "Show your milestone progress", ShowKillMilestones);
+        RegisterChatCommand("nades", "Show your best molotov and HE damage per bot count", ShowUtilityRecords);
         RegisterChatCommand("record", "Show your duo's records on this map", ShowTrackerRecord, arguments: "[win|16|max]");
         RegisterChatCommand("autobuy", "Save equipped gear or turn autobuy on or off", SaveAutobuy, arguments: "[on|off]");
         RegisterChatCommand("trackeradmin", "Get a personal link to the web admin panel", OpenTrackerAdmin, admin: true);
