@@ -164,6 +164,11 @@ public sealed partial class RepServerPlugin
 
     private HookResult TrackRoundDamage(EventPlayerHurt hurt, GameEventInfo _)
     {
+        // TEMP debug: shows what CS2 reports for each hit, to verify utility weapon names.
+        if (hurt.Attacker is { IsValid: true, IsBot: false } debugAttacker)
+            debugAttacker.PrintToChat(
+                $" [Debug] weapon='{hurt.Weapon}' dmg={hurt.DmgHealth} live={IsLiveGame()} tracking={roundStats is not null}");
+
         if (roundStats is not null && IsLiveGame() && hurt.Userid is { IsValid: true } victim &&
             hurt.Attacker is { IsValid: true } attacker && attacker.TeamNum != victim.TeamNum &&
             GetRoundPlayerStats(attacker) is { } stats)

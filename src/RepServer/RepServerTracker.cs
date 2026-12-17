@@ -175,6 +175,8 @@ public sealed partial class RepServerPlugin
         trackerRound = null;
         trackerRoundOpen = false;
         autobought.Clear();
+        // Milestones wait for the next round start; a new match must not announce the last one's.
+        pendingMilestones.Clear();
         FlushTracker();
     }
 
@@ -525,7 +527,8 @@ public sealed partial class RepServerPlugin
                 stats.Kills++;
                 if (death.Headshot)
                     stats.Headshots++;
-                if (!attacker.Bot)
+                // Milestone progress only counts in the competitive bot modes.
+                if (!attacker.Bot && IsCompetitiveMode)
                 {
                     if (victim.Bot)
                         stats.BotKills++;
@@ -540,9 +543,12 @@ public sealed partial class RepServerPlugin
 
             if (!attacker.Bot)
             {
-                if (IsCompetitiveMode && trackerRound is { } activeRound)
-                    TrackRoundKill(activeRound, attacker, victim);
-                AnnounceKillMilestones(attacker, victim, weapon);
+                if (IsCompetitiveMode)
+                {
+                    if (trackerRound is { } activeRound)
+                        TrackRoundKill(activeRound, attacker, victim);
+                    AnnounceKillMilestones(attacker, victim, weapon);
+                }
             }
         }
         if (trackerRound is { } round && death.Userid is { } player)
@@ -691,7 +697,10 @@ public sealed partial class RepServerPlugin
             if (!surrender && (winner is CsTeam.Terrorist or CsTeam.CounterTerrorist || reason == RoundEndReason.RoundDraw))
                 StageTrackerResult(match, round);
             if (challenge && (winner != sweepSide || surrender))
+            {
                 CompleteTrackerMatch(match);
+                PublishQueuedMilestones();
+            }
             FlushTracker();
         });
     }
@@ -716,6 +725,9 @@ public sealed partial class RepServerPlugin
             return;
         Server.NextWorldUpdate(() => Server.NextWorldUpdate(() =>
         {
+            // No round follows the final one, so announce its milestones with the result.
+            if (trackerOnline)
+                PublishQueuedMilestones();
             if (trackerMatch != match || match.Finished || !IsLiveGame())
                 return;
             ValidateTrackerRoster(TrackerRoster());
